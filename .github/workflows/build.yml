@@ -1,5 +1,8 @@
 name: Build Megalodon Abyss (Fabric 1.21.4)
 
+# Basta ter no repositorio: este arquivo (.github/workflows/build.yml) + o .zip do projeto.
+# O workflow extrai o .zip sozinho. (Se voce subir os arquivos soltos, ele tambem funciona.)
+
 on:
   push:
     branches: [main, master]
@@ -12,6 +15,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Preparar projeto (extrai o .zip e acha o settings.gradle)
+        id: find
+        run: |
+          set -e
+          P="$RUNNER_TEMP/proj"
+          mkdir -p "$P"
+          Z=$(find . -maxdepth 3 -iname '*.zip' -not -path './.git/*' | head -n 1)
+          if [ -n "$Z" ]; then
+            echo "Extraindo: $Z"
+            unzip -q -o "$Z" -d "$P"
+          else
+            echo "Nenhum .zip encontrado; usando os arquivos soltos do repositorio."
+            cp -r . "$P"
+          fi
+          F=$(find "$P" -name settings.gradle -not -path '*/.git/*' | head -n 1)
+          if [ -z "$F" ]; then
+            echo "::error::settings.gradle nao encontrado. O .zip precisa conter build.gradle, settings.gradle, gradle.properties e a pasta src."
+            echo "Arquivos do repositorio:"; ls -R . | head -40
+            exit 1
+          fi
+          echo "dir=$(dirname "$F")" >> "$GITHUB_OUTPUT"
+          echo "Projeto em: $(dirname "$F")"
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -22,15 +48,13 @@ jobs:
           gradle-version: 8.12
 
       - name: Build
+        working-directory: ${{ steps.find.outputs.dir }}
         run: gradle build --no-daemon
-
-      - name: Mostrar o jar gerado
-        run: ls -la build/libs
 
       - uses: actions/upload-artifact@v4
         with:
           name: megalodon-abyss-1.21.4
           path: |
-            build/libs/*.jar
-            !build/libs/*-sources.jar
+            ${{ steps.find.outputs.dir }}/build/libs/*.jar
+            !${{ steps.find.outputs.dir }}/build/libs/*-sources.jar
           if-no-files-found: error
